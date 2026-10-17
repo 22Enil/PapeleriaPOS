@@ -10,9 +10,14 @@ use crate::products::ahora;
 // stock AUMENTA, y cada item actualiza el precio del proveedor con
 // historial (last_purchase_price = precio anterior).
 //
-// Regla del oraculo preservada: pydantic exigia supplier_id > 0, asi
-// que comprar sin proveedor (o con uno no asociado) se rechaza; aqui
-// el mensaje es claro en espanol en vez de un 422 criptico.
+// Compra sin proveedor (decision de negocio 2026-10-17): las papelerias
+// chicas abastecen de forma esporadica, sin proveedor oficial. El
+// frontend envia supplier_id = null y aqui se resuelve contra el
+// registro reservado "Sin proveedor": el historial queda uniforme para
+// reportes. El reservado NUNCA valida asociacion ni actualiza precios
+// (regla inmune a que alguien le haya asociado productos desde el
+// modal de productos). El precio sigue siendo obligatorio (> 0): una
+// compra esporadica tambien cuesta.
 
 #[derive(Deserialize, Debug)]
 pub struct PurchaseItemInput {
@@ -88,27 +93,18 @@ pub fn crear_compra(
         product_name: String,
         supplier_id: i64,
         supplier_name: String,
+        es_reservado: bool,
         quantity: i64,
         unit_price_cents: i64,
         subtotal_cents: i64,
-        precio_actual_proveedor: i64,
+        // None = sin proveedor real: no hay precio que actualizar
+        precio_actual_proveedor: Option<i64>,
     }
 
     let mut total_cents: i64 = 0;
     let mut calculados: Vec<ItemCalculado> = Vec::new();
 
     for item in items {
-        let supplier_id = match item.supplier_id {
-            Some(id) => id,
-            // pydantic rechazaba supplier_id null con un 422; misma
-            // regla, mensaje entendible
-            None => {
-                return Err(
-                    "Debes seleccionar un proveedor para cada producto de la compra.".into(),
-                )
-            }
-        };
-
         let producto: Option<String> = tx
             .query_row(
                 "SELECT name FROM products WHERE id = ?1",
@@ -129,42 +125,80 @@ pub fn crear_compra(
             }
         };
 
-        let proveedor: Option<String> = tx
-            .query_row(
-                "SELECT name FROM suppliers WHERE id = ?1",
-                [supplier_id],
-                |row| row.get(0),
-            )
-            .map(Some)
-            .or_else(no_fila)
-            .map_err(|e| e.to_string())?;
-
-        let supplier_name = match proveedor {
-            Some(n) => n,
+        // null -> registro reservado "Sin proveedor"; id explicito se
+        // resuelve normal. Se detecta por NOMBRE: aunque alguien pase
+        // el id del reservado a proposito, aplica la misma regla.
+        let (supplier_id, supplier_name, es_reservado) = match item.supplier_id {
             None => {
-                return Err(format!(
-                    "Proveedor con id {supplier_id} no encontrado."
-                ))
+                let reservado: Option<(i64, String)> = tx
+                    .query_row(
+                        "SELECT id, name FROM suppliers WHERE name = ?1",
+                        [crate::suppliers::PROVEEDOR_RESERVADO],
+                        |row| Ok((row.get(0)?, row.get(1)?)),
+                    )
+                    .map(Some)
+                    .or_else(no_fila)
+                    .map_err(|e| e.to_string())?;
+
+                match reservado {
+                    // Sembrado al arrancar; si faltara, es un error
+                    // de instalacion, no del usuario
+                    None => {
+                        return Err(
+                            "No existe el proveedor reservado del sistema.".into()
+                        )
+                    }
+                    Some((id, nombre)) => (id, nombre, true),
+                }
+            }
+            Some(id) => {
+                let proveedor: Option<String> = tx
+                    .query_row(
+                        "SELECT name FROM suppliers WHERE id = ?1",
+                        [id],
+                        |row| row.get(0),
+                    )
+                    .map(Some)
+                    .or_else(no_fila)
+                    .map_err(|e| e.to_string())?;
+
+                match proveedor {
+                    Some(nombre) => {
+                        let reservado =
+                            nombre == crate::suppliers::PROVEEDOR_RESERVADO;
+                        (id, nombre, reservado)
+                    }
+                    None => {
+                        return Err(format!(
+                            "Proveedor con id {id} no encontrado."
+                        ))
+                    }
+                }
             }
         };
 
-        let asociacion: Option<i64> = tx
-            .query_row(
-                "SELECT purchase_price_cents FROM supplier_products
-                 WHERE product_id = ?1 AND supplier_id = ?2",
-                params![item.product_id, supplier_id],
-                |row| row.get(0),
-            )
-            .map(Some)
-            .or_else(no_fila)
-            .map_err(|e| e.to_string())?;
+        // Solo los proveedores reales exigen (y actualizan) asociacion
+        let precio_actual_proveedor = if es_reservado {
+            None
+        } else {
+            let asociacion: Option<i64> = tx
+                .query_row(
+                    "SELECT purchase_price_cents FROM supplier_products
+                     WHERE product_id = ?1 AND supplier_id = ?2",
+                    params![item.product_id, supplier_id],
+                    |row| row.get(0),
+                )
+                .map(Some)
+                .or_else(no_fila)
+                .map_err(|e| e.to_string())?;
 
-        let precio_actual_proveedor = match asociacion {
-            Some(p) => p,
-            None => {
-                return Err(format!(
-                    "El proveedor '{supplier_name}' no está asociado al producto '{product_name}'."
-                ))
+            match asociacion {
+                Some(p) => Some(p),
+                None => {
+                    return Err(format!(
+                        "El proveedor '{supplier_name}' no está asociado al producto '{product_name}'."
+                    ))
+                }
             }
         };
 
@@ -176,6 +210,7 @@ pub fn crear_compra(
             product_name,
             supplier_id,
             supplier_name,
+            es_reservado,
             quantity: item.quantity,
             unit_price_cents: item.unit_price_cents,
             subtotal_cents: subtotal,
@@ -222,19 +257,22 @@ pub fn crear_compra(
         )
         .map_err(|e| e.to_string())?;
 
-        // Historial de precio: el precio vigente baja a last_
-        tx.execute(
-            "UPDATE supplier_products
-             SET last_purchase_price_cents = ?1, purchase_price_cents = ?2
-             WHERE product_id = ?3 AND supplier_id = ?4",
-            params![
-                item.precio_actual_proveedor,
-                item.unit_price_cents,
-                item.product_id,
-                item.supplier_id
-            ],
-        )
-        .map_err(|e| e.to_string())?;
+        // Historial de precio SOLO para proveedores reales: el precio
+        // vigente baja a last_. El reservado nunca toca precios.
+        if let Some(precio_actual) = item.precio_actual_proveedor {
+            tx.execute(
+                "UPDATE supplier_products
+                 SET last_purchase_price_cents = ?1, purchase_price_cents = ?2
+                 WHERE product_id = ?3 AND supplier_id = ?4",
+                params![
+                    precio_actual,
+                    item.unit_price_cents,
+                    item.product_id,
+                    item.supplier_id
+                ],
+            )
+            .map_err(|e| e.to_string())?;
+        }
 
         items_creados.push(PurchaseItem {
             id: item_id,
@@ -303,6 +341,9 @@ mod tests {
             [],
         )
         .unwrap();
+        // id 1: el reservado (como en la app real, sembrado al arrancar)
+        crate::suppliers::inicializar_datos_por_defecto(&conn).unwrap();
+        // id 2: distribuidora real
         conn.execute(
             "INSERT INTO suppliers (name) VALUES ('Distribuidora')",
             [],
@@ -315,7 +356,7 @@ mod tests {
         .unwrap();
         conn.execute(
             "INSERT INTO supplier_products (supplier_id, product_id, purchase_price_cents, last_purchase_price_cents)
-             VALUES (1, 1, 300, 250)",
+             VALUES (2, 1, 300, 250)",
             [],
         )
         .unwrap();
@@ -336,7 +377,7 @@ mod tests {
     fn compra_aumenta_stock_actualiza_precio_y_congela_nombres() {
         let mut conn = db_con_datos();
 
-        let compra = crear_compra(&mut conn, 1, &[item(Some(1), 10, 350)]).unwrap();
+        let compra = crear_compra(&mut conn, 1, &[item(Some(2), 10, 350)]).unwrap();
 
         // 10 x $3.50 = $35.00
         assert_eq!(compra.total_cents, 3500);
@@ -371,7 +412,7 @@ mod tests {
             &mut conn,
             1,
             &[
-                item(Some(1), 5, 300),
+                item(Some(2), 5, 300),
                 PurchaseItemInput {
                     product_id: 1,
                     supplier_id: Some(99),
@@ -413,31 +454,30 @@ mod tests {
         );
 
         assert_eq!(
-            crear_compra(&mut conn, 1, &[item(Some(1), 0, 300)]).unwrap_err(),
+            crear_compra(&mut conn, 1, &[item(Some(2), 0, 300)]).unwrap_err(),
             "La cantidad debe ser mayor a 0."
         );
 
-        // pydantic pedia unit_price > 0
+        // pydantic pedia unit_price > 0 (tambien para compra esporadica)
         assert_eq!(
-            crear_compra(&mut conn, 1, &[item(Some(1), 1, 0)]).unwrap_err(),
+            crear_compra(&mut conn, 1, &[item(Some(2), 1, 0)]).unwrap_err(),
             "El precio de compra debe ser mayor a 0."
         );
 
-        // Sin proveedor: el oraculo lo reventaba con un 422 de pydantic
         assert_eq!(
-            crear_compra(&mut conn, 1, &[item(None, 1, 300)]).unwrap_err(),
-            "Debes seleccionar un proveedor para cada producto de la compra."
+            crear_compra(&mut conn, 1, &[item(None, 1, 0)]).unwrap_err(),
+            "El precio de compra debe ser mayor a 0."
         );
 
         assert_eq!(
-            crear_compra(&mut conn, 99, &[item(Some(1), 1, 300)]).unwrap_err(),
+            crear_compra(&mut conn, 99, &[item(Some(2), 1, 300)]).unwrap_err(),
             "Usuario no encontrado."
         );
 
         assert_eq!(
             crear_compra(&mut conn, 1, &[PurchaseItemInput {
                 product_id: 99,
-                supplier_id: Some(1),
+                supplier_id: Some(2),
                 quantity: 1,
                 unit_price_cents: 100,
             }])
@@ -450,7 +490,7 @@ mod tests {
     fn proveedor_no_asociado_se_rechaza_con_nombres() {
         let mut conn = db_con_datos();
 
-        // Proveedor real (2) pero sin asociacion con el producto
+        // Proveedor real (id 3) pero sin asociacion con el producto
         conn.execute("INSERT INTO suppliers (name) VALUES ('Otro Proveedor')", [])
             .unwrap();
 
@@ -459,7 +499,7 @@ mod tests {
             1,
             &[PurchaseItemInput {
                 product_id: 1,
-                supplier_id: Some(2),
+                supplier_id: Some(3),
                 quantity: 1,
                 unit_price_cents: 100,
             }],
@@ -470,5 +510,82 @@ mod tests {
             err,
             "El proveedor 'Otro Proveedor' no está asociado al producto 'Lapiz'."
         );
+    }
+
+    /// La decision de negocio: compra esporadica sin proveedor se
+    /// registra contra el reservado, sin tocar precios de nadie.
+    #[test]
+    fn compra_sin_proveedor_se_registra_contra_el_reservado() {
+        let mut conn = db_con_datos();
+
+        // supplier_id null -> "Sin proveedor" (id 1 en la fixture)
+        let compra =
+            crear_compra(&mut conn, 1, &[item(None, 5, 400)]).unwrap();
+
+        assert_eq!(compra.items[0].supplier_id, 1);
+        assert_eq!(compra.items[0].supplier_name, "Sin proveedor");
+        assert_eq!(compra.total_cents, 2000);
+
+        // El stock sube igual
+        let stock: i64 = conn
+            .query_row("SELECT stock FROM products WHERE id = 1", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stock, 7);
+
+        // Y NO se toco ningun precio de proveedor
+        let (precio, anterior): (i64, i64) = conn
+            .query_row(
+                "SELECT purchase_price_cents, last_purchase_price_cents FROM supplier_products WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((precio, anterior), (300, 250));
+    }
+
+    /// Compra mixta: un item con proveedor real y otro esporadico
+    /// conviven en la misma transaccion.
+    #[test]
+    fn compra_mixta_con_y_sin_proveedor() {
+        let mut conn = db_con_datos();
+
+        conn.execute(
+            "INSERT INTO products (code, name, brand, price_cents, stock, active) VALUES ('B', 'Regla', 'Norma', 1200, 0, 1)",
+            [],
+        )
+        .unwrap();
+
+        let compra = crear_compra(
+            &mut conn,
+            1,
+            &[
+                item(Some(2), 10, 350),          // Lapiz via Distribuidora
+                PurchaseItemInput {
+                    product_id: 2,               // Regla esporadica
+                    supplier_id: None,
+                    quantity: 3,
+                    unit_price_cents: 900,
+                },
+            ],
+        )
+        .unwrap();
+
+        assert_eq!(compra.items.len(), 2);
+        assert_eq!(compra.total_cents, 3500 + 2700);
+
+        // El real actualizo su precio; el reservado no toco nada
+        let (precio, anterior): (i64, i64) = conn
+            .query_row(
+                "SELECT purchase_price_cents, last_purchase_price_cents FROM supplier_products WHERE id = 1",
+                [],
+                |r| Ok((r.get(0)?, r.get(1)?)),
+            )
+            .unwrap();
+        assert_eq!((precio, anterior), (350, 300));
+
+        let stock_regla: i64 = conn
+            .query_row("SELECT stock FROM products WHERE id = 2", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(stock_regla, 3);
     }
 }
