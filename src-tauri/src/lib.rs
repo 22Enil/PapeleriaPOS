@@ -1,6 +1,7 @@
 mod auth;
 mod db;
 mod products;
+mod suppliers;
 
 use std::sync::Mutex;
 
@@ -31,7 +32,8 @@ pub fn run() {
             products::delete_product,
             products::get_product_suppliers,
             products::change_product_supplier,
-            products::save_product_image
+            products::save_product_image,
+            suppliers::get_suppliers
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

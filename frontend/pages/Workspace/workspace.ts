@@ -1,10 +1,9 @@
 import { renderSidebar, initSidebarEvents } from "../../components/Sidebar/sidebar";
 import { PAGE_CHANGE_EVENT } from "../../events/app-events";
+import { renderProductsPage, loadProducts, initProductsEvents } from "../Products/products";
 
-// Version inicial del workspace: cascaron con sidebar + area de
-// contenido. Cada modulo futuro (sales, products, suppliers,
-// reports) se conectara al PAGE_CHANGE_EVENT igual que en el
-// oraculo Python (frontend/pages/Workspace/workspace.ts).
+// Cascaron del workspace: cada modulo (sales, suppliers, reports)
+// se conectara al PAGE_CHANGE_EVENT igual que en el oraculo Python.
 
 let workspaceEventsInitialized = false;
 
@@ -26,6 +25,15 @@ function initWorkspaceEvents() {
         document.querySelector("#workspace-content");
 
       if (!content) return;
+
+      if (page === "products") {
+        content.innerHTML =
+          renderProductsPage();
+        loadProducts();
+        initProductsEvents();
+
+        return;
+      }
 
       content.textContent = `Página seleccionada: ${page}`;
 
