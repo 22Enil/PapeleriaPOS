@@ -35,6 +35,9 @@ pub fn run() {
             products::change_product_supplier,
             products::save_product_image,
             suppliers::get_suppliers,
+            suppliers::create_supplier,
+            suppliers::update_supplier,
+            suppliers::delete_supplier,
             sales::create_sale
         ])
         .run(tauri::generate_context!())

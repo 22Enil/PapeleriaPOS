@@ -34,6 +34,9 @@ pub fn init(app: &AppHandle) -> Result<Connection, String> {
 
     migrate(&mut conn)?;
 
+    // Dato por defecto que el oraculo sembraba en cada arranque
+    crate::suppliers::inicializar_datos_por_defecto(&conn)?;
+
     Ok(conn)
 }
 
