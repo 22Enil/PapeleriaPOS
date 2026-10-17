@@ -1,0 +1,171 @@
+/* ==========================================================
+   Estructura general
+========================================================== */
+
+.report-section {
+    margin-top: 2rem;
+    margin-bottom: 3rem;
+}
+
+.report-section-header {
+    margin-bottom: 1rem;
+}
+
+.report-section-header h2 {
+    font-size: 1.35rem;
+    margin-bottom: 0.25rem;
+}
+
+/* ==========================================================
+   Tarjetas de indicadores (Información general)
+========================================================== */
+
+.report-kpi-grid {
+    display: grid;
+    grid-template-columns: repeat(4, 1fr);
+    gap: 1rem;
+    margin-top: 1rem;
+}
+
+.report-kpi-card {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    padding: 1rem;
+
+    display: flex;
+    flex-direction: column;
+    gap: 0.35rem;
+
+    transition: 0.2s ease;
+}
+
+.report-kpi-card:hover {
+    border-color: var(--color-primary);
+    transform: translateY(-2px);
+}
+
+.report-kpi-label {
+    font-size: 0.75rem;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    color: #6c757d;
+    font-weight: 600;
+}
+
+.report-kpi-value {
+    margin: 0;
+    font-size: 1.8rem;
+    font-weight: 700;
+    color: var(--color-primary);
+}
+
+@media (max-width: 1200px) {
+
+    .report-kpi-grid {
+        grid-template-columns: repeat(2, 1fr);
+    }
+
+}
+
+@media (max-width: 600px) {
+
+    .report-kpi-grid {
+        grid-template-columns: 1fr;
+    }
+
+}
+
+/* ==========================================================
+   Layout Ventas / Compras
+========================================================== */
+
+.report-analysis-container {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    padding: 1rem;
+    margin-top: 1rem;
+}
+
+.report-analysis-layout {
+    display: grid;
+    grid-template-columns: 1fr 240px;
+    gap: 1.5rem;
+    margin-top: 1rem;
+}
+
+.report-main-content {
+    min-height: 260px;
+}
+
+.report-content-placeholder {
+    background: var(--color-surface);
+    border: 1px dashed var(--color-border);
+    border-radius: 12px;
+    min-height: 260px;
+
+    display: flex;
+    justify-content: center;
+    align-items: center;
+
+    padding: 1.5rem;
+}
+
+/* ==========================================================
+   Sidebar de análisis
+========================================================== */
+
+.report-sidebar {
+    background: var(--color-surface);
+    border: 1px solid var(--color-border);
+    border-radius: 12px;
+    padding: 1rem;
+
+    display: flex;
+    flex-direction: column;
+    gap: 0.6rem;
+}
+
+.report-sidebar h5 {
+    margin-bottom: 0.75rem;
+}
+
+.report-sidebar-button {
+    width: 100%;
+    text-align: left;
+
+    background: transparent;
+    border: none;
+    border-radius: 8px;
+
+    padding: 0.7rem 0.8rem;
+
+    transition: 0.2s;
+}
+
+.report-sidebar-button:hover {
+    background: rgba(13,110,253,0.08);
+}
+
+.report-sidebar-button.active {
+    background: rgba(13,110,253,0.12);
+    color: var(--color-primary);
+    font-weight: 600;
+}
+
+/* ==========================================================
+   Responsive
+========================================================== */
+
+@media (max-width: 992px) {
+
+    .report-analysis-layout {
+        grid-template-columns: 1fr;
+    }
+
+    .report-sidebar {
+        order: -1;
+    }
+
+}

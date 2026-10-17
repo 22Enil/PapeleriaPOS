@@ -3,6 +3,7 @@ import { PAGE_CHANGE_EVENT } from "../../events/app-events";
 import { renderProductsPage, loadProducts, initProductsEvents } from "../Products/products";
 import { renderSalesPage, initSalesPage } from "../Sales/sales";
 import { renderSuppliersPage, initSuppliersPage } from "../Suppliers/suppliers";
+import { renderReportsPage, initReportsPage } from "../Reports/reports";
 
 // Cascaron del workspace: cada modulo (sales, suppliers, reports)
 // se conectara al PAGE_CHANGE_EVENT igual que en el oraculo Python.
@@ -49,6 +50,14 @@ function initWorkspaceEvents() {
         content.innerHTML =
           renderSuppliersPage();
         initSuppliersPage();
+
+        return;
+      }
+
+      if (page === "reports") {
+        content.innerHTML =
+          renderReportsPage();
+        initReportsPage();
 
         return;
       }
