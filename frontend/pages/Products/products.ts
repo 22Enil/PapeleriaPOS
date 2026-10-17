@@ -9,6 +9,7 @@ import {
   ProductSupplier
 } from "./products-service";
 import { getSuppliers, getProductSuppliers, updateProductSupplier } from "../Suppliers/suppliers-service";
+import { createPurchase } from "../Purchases/purchases-service";
 import { normalizeText, capitalizeText } from "../../services/text-utils";
 import { centsToPesos, centsToInput, pesosToCents } from "../../services/money";
 import { ensureImageBase, getProductImage as imageSrc } from "../../services/images";
@@ -16,9 +17,9 @@ import { Modal } from "bootstrap";
 import Swal from "sweetalert2";
 import "./products.css";
 
-// Puerto de la pagina de productos del oraculo, SIN el modo compra
-// (carrito/abastecimiento): esa parte depende del modulo purchases y
-// se agregara en su paso. Diferencias clave marcadas con comentarios.
+// Puerto de la pagina de productos del oraculo, ahora CON el modo
+// compra (carrito/abastecimiento) que se habia diferido a este modulo.
+// Diferencias clave marcadas con comentarios.
 
 let productsCache: Product[] = [];
 let editingProductId: number | null = null;
@@ -30,6 +31,19 @@ let productModal: Modal | null = null;
 let codeGeneratedAutomatically = false;
 let currentProductImage: string | null = null;
 let productsViewMode: "table" | "cards" = "table";
+
+// Modo compra (abastecimiento): el carrito habla centavos
+interface PurchaseCartItem {
+  product: Product;
+  quantity: number;
+  supplier_id: number | null;
+  unit_price_cents: number;
+  suppliers: ProductSupplier[];
+}
+let purchaseMode = false;
+let purchaseCart: PurchaseCartItem[] = [];
+let purchaseCartCollapsed = false;
+let purchaseModal: Modal | null = null;
 
 export function renderProductsPage() {
 
@@ -75,6 +89,13 @@ export function renderProductsPage() {
             </button>
 
           </div>
+
+          <button
+            class="btn btn-outline-success"
+            id="btn-purchase-mode"
+          >
+            Comprar
+          </button>
 
         </div>
 
@@ -356,6 +377,152 @@ export function renderProductsPage() {
 
       </div>
 
+      <!-- Modal Finalizar Compra -->
+      <div
+        class="modal fade"
+        id="purchase-modal"
+        tabindex="-1"
+        aria-hidden="true"
+      >
+
+        <div class="modal-dialog modal-lg">
+
+          <div class="modal-content">
+
+            <div class="modal-header">
+
+              <h5 class="modal-title">
+                Finalizar compra
+              </h5>
+
+              <button
+                type="button"
+                class="btn-close"
+                id="btn-close-purchase-modal"
+              ></button>
+
+            </div>
+
+            <div class="modal-body">
+
+              <div class="table-responsive">
+
+                <table class="table table-hover align-middle">
+
+                  <thead>
+
+                    <tr>
+                      <th>Producto</th>
+                      <th>Código</th>
+                      <th>Cantidad</th>
+                      <th>Proveedor</th>
+                      <th>Precio compra</th>
+                      <th>Subtotal</th>
+                    </tr>
+
+                  </thead>
+
+                  <tbody id="purchase-modal-table-body">
+
+                  </tbody>
+
+                </table>
+
+              </div>
+
+            </div>
+
+            <div class="d-flex justify-content-end align-items-center">
+
+              <h5 class="mb-0">
+                Total:
+                <span id="purchase-modal-total">$0.00</span>
+              </h5>
+
+            </div>
+
+            <div class="modal-footer">
+
+              <button
+                type="button"
+                class="btn btn-secondary"
+                id="btn-cancel-purchase-modal"
+              >
+                Cancelar
+              </button>
+
+              <button
+                type="button"
+                class="btn btn-success"
+                id="btn-finalize-purchase"
+              >
+                Finalizar compra
+              </button>
+
+            </div>
+
+          </div>
+
+        </div>
+
+      </div>
+
+
+      <div id="purchase-cart-panel" class="card mb-4 d-none">
+
+        <div class="card-header">
+
+          <div class="purchase-cart-header">
+
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-secondary"
+              id="btn-toggle-purchase-cart"
+              title="Ocultar carrito"
+            >
+              <i class="bi bi-cart-fill"></i>
+            </button>
+
+            <strong id="purchase-cart-title">
+              Abastecimiento
+            </strong>
+
+            <span
+              class="badge bg-success"
+              id="purchase-cart-count"
+            >
+              <span id="purchase-cart-count-number">0</span>
+              <span id="purchase-cart-count-text"> productos</span>
+            </span>
+
+          </div>
+
+        </div>
+
+        <div class="card-body">
+
+          <div id="purchase-cart-items">
+
+            <p class="text-muted mb-0">
+              No hay productos seleccionados.
+            </p>
+
+          </div>
+
+          <hr>
+
+          <button
+            class="btn btn-success w-100"
+            id="btn-confirm-purchase"
+            disabled
+          >
+            Realizar compra
+          </button>
+
+        </div>
+
+      </div>
+
     </div>
 
   `;
@@ -426,19 +593,32 @@ function renderProductsTable(products: Product[]) {
 
         <td>
 
-          <button
-            class="btn btn-sm btn-outline-primary btn-edit-product"
-            data-id="${product.id}"
-          >
-            Editar
-          </button>
+          ${
+            purchaseMode
+              ? `
+                <button
+                  class="btn btn-sm btn-success btn-buy-product"
+                  data-id="${product.id}"
+                >
+                  Comprar
+                </button>
+              `
+              : `
+                <button
+                  class="btn btn-sm btn-outline-primary btn-edit-product"
+                  data-id="${product.id}"
+                >
+                  Editar
+                </button>
 
-          <button
-            class="btn btn-sm btn-outline-danger btn-delete-product"
-            data-id="${product.id}"
-          >
-            Eliminar
-          </button>
+                <button
+                  class="btn btn-sm btn-outline-danger btn-delete-product"
+                  data-id="${product.id}"
+                >
+                  Eliminar
+                </button>
+              `
+          }
 
         </td>
 
@@ -462,6 +642,8 @@ export async function loadProducts() {
   renderProductsTable(products);
 
   renderProductsCards(products);
+
+  renderPurchaseCart();
 
 }
 
@@ -795,19 +977,32 @@ function renderProductsCards(products: Product[]) {
               </p>
 
               <div class="d-flex gap-2 mt-3" style="margin-top: auto !important;">
-                <button
-                  class="btn btn-sm btn-primary btn-edit-product"
-                  data-id="${product.id}"
-                >
-                  Editar
-                </button>
+                ${
+                  purchaseMode
+                    ? `
+                      <button
+                        class="btn btn-sm btn-success btn-buy-product w-100"
+                        data-id="${product.id}"
+                      >
+                        Comprar
+                      </button>
+                    `
+                    : `
+                      <button
+                        class="btn btn-sm btn-primary btn-edit-product"
+                        data-id="${product.id}"
+                      >
+                        Editar
+                      </button>
 
-                <button
-                  class="btn btn-sm btn-danger btn-delete-product"
-                  data-id="${product.id}"
-                >
-                  Eliminar
-                </button>
+                      <button
+                        class="btn btn-sm btn-danger btn-delete-product"
+                        data-id="${product.id}"
+                      >
+                        Eliminar
+                      </button>
+                    `
+                }
               </div>
 
             </div>
@@ -985,7 +1180,450 @@ async function loadSupplierOptions() {
 
 }
 
-// End Funciones auxiliares
+// ---------------------------------------------------------------------------
+// Modo compra (abastecimiento) — puerto del oraculo, carrito en centavos
+// -----------------------------------------------------------------------------
+
+function renderPurchaseCart() {
+
+  const panel =
+    document.querySelector(
+      "#purchase-cart-panel"
+    );
+
+  const container =
+    document.querySelector(
+      "#purchase-cart-items"
+    );
+
+  const counter =
+    document.querySelector(
+      "#purchase-cart-count"
+    );
+
+  const confirmButton =
+    document.querySelector(
+      "#btn-confirm-purchase"
+    ) as HTMLButtonElement | null;
+
+  if (!panel || !container || !counter || !confirmButton) {
+    return;
+  }
+
+  const page =
+    document.querySelector(".products-page");
+
+  page?.classList.toggle(
+    "purchase-mode-active",
+    purchaseMode
+  );
+
+  panel.classList.toggle(
+    "d-none",
+    !purchaseMode
+  );
+
+  const countNumber =
+    document.querySelector(
+      "#purchase-cart-count-number"
+    );
+
+  const countText =
+    document.querySelector(
+      "#purchase-cart-count-text"
+    );
+
+  if (countNumber) {
+    countNumber.textContent =
+      String(purchaseCart.length);
+  }
+
+  if (countText) {
+    countText.textContent =
+      purchaseCart.length === 1
+        ? " producto"
+        : " productos";
+  }
+
+  confirmButton.disabled =
+    purchaseCart.length === 0;
+
+  if (purchaseCart.length === 0) {
+
+    container.innerHTML = `
+      <p class="text-muted mb-0">
+        No hay productos seleccionados.
+      </p>
+    `;
+
+    return;
+  }
+
+  container.innerHTML =
+    purchaseCart.map(
+      (item) => `
+
+        <div
+          class="d-flex justify-content-between align-items-center border-bottom py-2"
+        >
+
+          <div class="purchase-cart-item-info">
+
+            <strong>
+              ${item.product.name}
+            </strong>
+
+            <div class="text-muted small">
+              ${item.product.code}
+            </div>
+
+          </div>
+
+          <div class="d-flex align-items-center gap-2">
+
+            <span
+              class="badge bg-secondary"
+              title="${item.product.name}"
+            >
+              <i class="bi bi-box-seam"></i>
+            </span>
+
+            <button
+              type="button"
+              class="btn btn-sm btn-outline-danger btn-remove-purchase-item"
+              data-id="${item.product.id}"
+              title="Eliminar producto"
+            >
+              <i class="bi bi-trash"></i>
+            </button>
+
+          </div>
+
+        </div>
+
+      `
+    ).join("");
+}
+
+function updatePurchaseModeButton() {
+
+  const button =
+    document.querySelector(
+      "#btn-purchase-mode"
+    ) as HTMLButtonElement | null;
+
+  if (!button) return;
+
+  if (purchaseMode) {
+
+    button.textContent =
+      "Salir de comprar";
+
+    button.classList.remove(
+      "btn-outline-success"
+    );
+
+    button.classList.add(
+      "btn-success"
+    );
+
+  } else {
+
+    button.textContent =
+      "Comprar";
+
+    button.classList.remove(
+      "btn-success"
+    );
+
+    button.classList.add(
+      "btn-outline-success"
+    );
+
+  }
+
+}
+
+function updatePurchaseCartState() {
+
+  const panel =
+    document.querySelector(
+      "#purchase-cart-panel"
+    );
+
+  const toggleButton =
+    document.querySelector(
+      "#btn-toggle-purchase-cart"
+    ) as HTMLButtonElement | null;
+
+  if (!panel || !toggleButton) return;
+
+  panel.classList.toggle(
+    "purchase-cart-collapsed",
+    purchaseCartCollapsed
+  );
+
+  const page =
+    document.querySelector(
+      ".products-page"
+    );
+
+  page?.classList.toggle(
+    "purchase-cart-collapsed",
+    purchaseCartCollapsed
+  );
+
+  toggleButton.innerHTML =
+    purchaseCartCollapsed
+      ? '<i class="bi bi-cart"></i>'
+      : '<i class="bi bi-cart-fill"></i>';
+
+  toggleButton.title =
+    purchaseCartCollapsed
+      ? "Mostrar carrito"
+      : "Ocultar carrito";
+
+  const confirmButton =
+  document.querySelector(
+    "#btn-confirm-purchase"
+  ) as HTMLButtonElement | null;
+
+  if (confirmButton) {
+
+    confirmButton.innerHTML =
+      purchaseCartCollapsed
+        ? '<i class="bi bi-check-lg"></i>'
+        : "Realizar compra";
+
+    confirmButton.title =
+      purchaseCartCollapsed
+        ? "Realizar compra"
+        : "";
+
+  }
+}
+
+function getPurchaseModal(): Modal | null {
+
+  const modalElement =
+    document.querySelector(
+      "#purchase-modal"
+    );
+
+  if (!modalElement) return null;
+
+  if (!purchaseModal) {
+    purchaseModal = new Modal(modalElement);
+  }
+
+  return purchaseModal;
+}
+
+async function preparePurchaseCart() {
+
+  for (const item of purchaseCart) {
+
+    const productSuppliers =
+      await getProductSuppliers(
+        item.product.id
+      );
+
+    item.suppliers = productSuppliers;
+
+    if (productSuppliers.length === 0) {
+
+      item.supplier_id = null;
+      item.unit_price_cents = 0;
+
+      continue;
+    }
+
+    const firstSupplier =
+      productSuppliers[0];
+
+    item.supplier_id =
+      firstSupplier.supplier_id;
+
+    item.unit_price_cents =
+      firstSupplier.purchase_price_cents;
+
+  }
+}
+
+function renderPurchaseModalTable() {
+
+  const tableBody =
+    document.querySelector(
+      "#purchase-modal-table-body"
+    );
+
+  const totalElement =
+    document.querySelector(
+      "#purchase-modal-total"
+    );
+
+  if (!tableBody || !totalElement) return;
+
+  let totalCents = 0;
+
+  tableBody.innerHTML =
+    purchaseCart.map(
+      (item) => {
+
+        const subtotal =
+          item.unit_price_cents * item.quantity;
+
+        totalCents += subtotal;
+
+        const supplierOptions = `
+              <option
+                value=""
+                ${
+                  item.supplier_id === null
+                    ? "selected"
+                    : ""
+                }
+              >
+                Sin proveedor
+              </option>
+
+              ${
+                item.suppliers
+                  .map(
+                    (supplier) => `
+                      <option
+                        value="${supplier.supplier_id}"
+                        ${
+                          supplier.supplier_id ===
+                          item.supplier_id
+                            ? "selected"
+                            : ""
+                        }
+                      >
+                        ${supplier.supplier_name}
+                      </option>
+                    `
+                  )
+                  .join("")
+              }
+            `;
+
+        return `
+
+          <tr>
+
+            <td>
+              ${item.product.name}
+            </td>
+
+            <td>
+              ${item.product.code}
+            </td>
+
+            <td style="width:140px;">
+
+              <input
+                type="number"
+                class="form-control purchase-quantity-input"
+                data-id="${item.product.id}"
+                value="${item.quantity}"
+                min="1"
+                step="1"
+              >
+
+            </td>
+
+            <td style="min-width:180px;">
+
+              <select
+                class="form-select purchase-supplier-input"
+                data-id="${item.product.id}"
+              >
+                ${supplierOptions}
+              </select>
+
+            </td>
+
+            <td style="width:160px;">
+
+              <input
+                type="number"
+                class="form-control purchase-price-input"
+                data-id="${item.product.id}"
+                value="${centsToInput(item.unit_price_cents)}"
+                min="0"
+                step="0.01"
+              >
+
+            </td>
+
+            <td>
+
+              <span
+                class="purchase-subtotal"
+                data-id="${item.product.id}"
+              >
+                $${centsToPesos(subtotal)}
+              </span>
+
+            </td>
+
+          </tr>
+
+        `;
+
+      }
+    ).join("");
+
+  totalElement.textContent =
+    `$${centsToPesos(totalCents)}`;
+
+}
+
+function updatePurchaseModalTotals() {
+
+  const tableBody =
+    document.querySelector(
+      "#purchase-modal-table-body"
+    );
+
+  const totalElement =
+    document.querySelector(
+      "#purchase-modal-total"
+    );
+
+  if (!tableBody || !totalElement) return;
+
+  let totalCents = 0;
+
+  for (const item of purchaseCart) {
+
+    const subtotal =
+      item.unit_price_cents * item.quantity;
+
+    totalCents += subtotal;
+
+    const subtotalElement =
+      tableBody.querySelector(
+        `.purchase-subtotal[data-id="${item.product.id}"]`
+      ) as HTMLElement | null;
+
+    if (subtotalElement) {
+
+      subtotalElement.textContent =
+        `$${centsToPesos(subtotal)}`;
+
+    }
+
+  }
+
+  totalElement.textContent =
+    `$${centsToPesos(totalCents)}`;
+
+}
+
+// Fin modo compra
+// ---------------------------------------------------------------------------
 
 export function initProductsEvents() {
 
@@ -1166,6 +1804,335 @@ export function initProductsEvents() {
           purchasePrice.value = "";
 
         }
+
+      }
+    );
+
+  }
+
+  // ---------------------------------------------------------------
+  // Modo compra
+  // ---------------------------------------------------------------
+
+  const purchaseModeButton =
+    document.querySelector(
+      "#btn-purchase-mode"
+    ) as HTMLButtonElement | null;
+
+  if (purchaseModeButton) {
+
+    updatePurchaseModeButton();
+
+    purchaseModeButton.addEventListener(
+      "click",
+      () => {
+
+        purchaseMode = !purchaseMode;
+
+        updatePurchaseModeButton();
+
+        if (productsViewMode === "table") {
+          renderProductsTable(productsCache);
+        } else {
+          renderProductsCards(productsCache);
+        }
+
+        renderPurchaseCart();
+
+      }
+    );
+
+  }
+
+  const togglePurchaseCartButton =
+    document.querySelector(
+      "#btn-toggle-purchase-cart"
+    ) as HTMLButtonElement | null;
+
+  if (togglePurchaseCartButton) {
+
+    togglePurchaseCartButton.addEventListener(
+      "click",
+      () => {
+
+        purchaseCartCollapsed = !purchaseCartCollapsed;
+
+        updatePurchaseCartState();
+
+      }
+    );
+
+  }
+
+  const confirmPurchaseButton =
+    document.querySelector(
+      "#btn-confirm-purchase"
+    ) as HTMLButtonElement | null;
+
+  if (confirmPurchaseButton) {
+
+    confirmPurchaseButton.addEventListener(
+      "click",
+      async () => {
+
+        await preparePurchaseCart();
+
+        renderPurchaseModalTable();
+
+        const modal = getPurchaseModal();
+
+        if (!modal) return;
+
+        modal.show();
+
+      }
+    );
+
+  }
+
+  const closePurchaseModalButton =
+    document.querySelector(
+      "#btn-close-purchase-modal"
+    ) as HTMLElement | null;
+
+  closePurchaseModalButton?.addEventListener(
+    "click",
+    () => {
+      getPurchaseModal()?.hide();
+    }
+  );
+
+  const cancelPurchaseModalButton =
+    document.querySelector(
+      "#btn-cancel-purchase-modal"
+    ) as HTMLElement | null;
+
+  cancelPurchaseModalButton?.addEventListener(
+    "click",
+    () => {
+      getPurchaseModal()?.hide();
+    }
+  );
+
+  const finalizePurchaseButton =
+    document.querySelector("#btn-finalize-purchase");
+
+  if (finalizePurchaseButton) {
+
+    finalizePurchaseButton.addEventListener(
+      "click",
+      async () => {
+
+        try {
+
+          // Sin user_id: lo aporta la sesion en Rust
+          const items =
+            purchaseCart.map(
+              (item) => ({
+                product_id: item.product.id,
+                supplier_id: item.supplier_id,
+                quantity: item.quantity,
+                unit_price_cents: item.unit_price_cents
+              })
+            );
+
+          const result = await createPurchase(items);
+
+          purchaseCart = [];
+
+          getPurchaseModal()?.hide();
+
+          await loadProducts();
+
+          await Swal.fire({
+            icon: "success",
+            title: "Compra registrada",
+            text: `La compra #${result.id} se registró correctamente.`
+          });
+
+        } catch (error) {
+
+          await Swal.fire({
+            icon: "error",
+            title: "Error",
+            text: error instanceof Error ? error.message : String(error)
+          });
+
+        }
+
+      }
+    );
+
+  }
+
+  const purchaseModalTable =
+    document.querySelector(
+      "#purchase-modal-table-body"
+    );
+
+  if (purchaseModalTable) {
+
+    // Cantidad y precio de compra editables dentro del modal
+    purchaseModalTable.addEventListener(
+      "input",
+      (event) => {
+
+        const target =
+          event.target as HTMLInputElement;
+
+        const id =
+          Number(target.dataset.id);
+
+        const item =
+          purchaseCart.find(
+            (item) => item.product.id === id
+          );
+
+        if (!item) return;
+
+        if (
+          target.classList.contains(
+            "purchase-quantity-input"
+          )
+        ) {
+
+          let quantity = Number(target.value);
+
+          if (isNaN(quantity) || quantity < 1) {
+            quantity = 1;
+          }
+
+          quantity = Math.floor(quantity);
+
+          target.value = String(quantity);
+
+          item.quantity = quantity;
+
+          updatePurchaseModalTotals();
+
+          return;
+
+        }
+
+        if (
+          target.classList.contains(
+            "purchase-price-input"
+          )
+        ) {
+
+          // El input esta en pesos; el carrito guarda centavos
+          let price = Number(target.value);
+
+          if (isNaN(price) || price < 0) {
+            price = 0;
+          }
+
+          item.unit_price_cents =
+            pesosToCents(price);
+
+          updatePurchaseModalTotals();
+
+        }
+
+      }
+    );
+
+    // Cambio de proveedor: autocompleta su precio de compra
+    purchaseModalTable.addEventListener(
+      "change",
+      (event) => {
+
+        const target =
+          event.target as HTMLSelectElement;
+
+        if (
+          !target.classList.contains(
+            "purchase-supplier-input"
+          )
+        ) {
+          return;
+        }
+
+        const id =
+          Number(target.dataset.id);
+
+        const item =
+          purchaseCart.find(
+            (item) => item.product.id === id
+          );
+
+        if (!item) return;
+
+        if (target.value === "") {
+
+          item.supplier_id = null;
+          item.unit_price_cents = 0;
+
+        } else {
+
+          const supplierId = Number(target.value);
+
+          const supplier =
+            item.suppliers.find(
+              (supplier) =>
+                supplier.supplier_id === supplierId
+            );
+
+          if (!supplier) return;
+
+          item.supplier_id = supplier.supplier_id;
+          item.unit_price_cents =
+            supplier.purchase_price_cents;
+
+        }
+
+        const priceInput =
+          purchaseModalTable.querySelector(
+            `.purchase-price-input[data-id="${id}"]`
+          ) as HTMLInputElement | null;
+
+        if (priceInput) {
+          priceInput.value =
+            centsToInput(item.unit_price_cents);
+        }
+
+        updatePurchaseModalTotals();
+
+      }
+    );
+
+  }
+
+  const purchaseCartItems =
+    document.querySelector("#purchase-cart-items");
+
+  if (purchaseCartItems) {
+
+    purchaseCartItems.addEventListener(
+      "click",
+      (event) => {
+
+        const target =
+          event.target as HTMLElement;
+
+        const removeButton =
+          target.closest(
+            ".btn-remove-purchase-item"
+          ) as HTMLElement | null;
+
+        if (!removeButton) {
+          return;
+        }
+
+        const id =
+          Number(removeButton.dataset.id);
+
+        purchaseCart =
+          purchaseCart.filter(
+            (item) => item.product.id !== id
+          );
+
+        renderPurchaseCart();
 
       }
     );
@@ -1458,11 +2425,53 @@ export function initProductsEvents() {
         ".btn-delete-product"
       );
 
+    const buyButton =
+      target.closest(
+        ".btn-buy-product"
+      );
+
     if (
       !editButton &&
-      !deleteButton
+      !deleteButton &&
+      !buyButton
     ) {
       return;
+    }
+
+    // Modo compra: agregar al carrito de abastecimiento
+    if (buyButton) {
+
+      const id = Number(
+        (buyButton as HTMLElement).dataset.id
+      );
+
+      const product = productsCache.find(
+        (item) => item.id === id
+      );
+
+      if (!product) return;
+
+      const alreadyInCart =
+        purchaseCart.some(
+          (item) => item.product.id === product.id
+        );
+
+      if (alreadyInCart) {
+        return;
+      }
+
+      purchaseCart.push({
+        product,
+        quantity: 1,
+        supplier_id: null,
+        unit_price_cents: 0,
+        suppliers: []
+      });
+
+      renderPurchaseCart();
+
+      return;
+
     }
 
     if (deleteButton) {

@@ -1,6 +1,7 @@
 mod auth;
 mod db;
 mod products;
+mod purchases;
 mod sales;
 mod suppliers;
 
@@ -38,7 +39,8 @@ pub fn run() {
             suppliers::create_supplier,
             suppliers::update_supplier,
             suppliers::delete_supplier,
-            sales::create_sale
+            sales::create_sale,
+            purchases::create_purchase
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
