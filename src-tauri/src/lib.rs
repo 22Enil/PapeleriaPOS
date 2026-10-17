@@ -1,5 +1,6 @@
 mod auth;
 mod db;
+mod products;
 
 use std::sync::Mutex;
 
@@ -22,7 +23,15 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             auth::login,
             auth::get_session,
-            auth::logout
+            auth::logout,
+            products::get_products,
+            products::suggest_product_code,
+            products::create_product,
+            products::update_product,
+            products::delete_product,
+            products::get_product_suppliers,
+            products::change_product_supplier,
+            products::save_product_image
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

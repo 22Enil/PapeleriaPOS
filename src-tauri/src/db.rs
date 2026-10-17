@@ -100,8 +100,13 @@ fn tiene_columna(conn: &Connection, tabla: &str, columna: &str) -> bool {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
+
+    /// Helper para otros modulos de tests: db en memoria con esquema v1.
+    pub fn migrar_in_memory(conn: &mut Connection) {
+        migrate(conn).expect("la migracion de prueba no debe fallar");
+    }
 
     /// DDL que genero SQLAlchemy en el oraculo Python (papeleria-pos),
     /// tal como vive en el papeleria.db real: dinero en FLOAT/NUMERIC.
