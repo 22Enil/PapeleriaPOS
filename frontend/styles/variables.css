@@ -1,0 +1,36 @@
+:root {
+
+  /* Tipografía */
+  --font-family-base: Inter, Arial, sans-serif;
+
+
+  /* Layout */
+  /* Sidebar */
+  --sidebar-width: 250px;
+  --sidebar-background: #343a40;
+  --sidebar-text: #ffffff;
+  --sidebar-hover: rgba(255,255,255,0.1);
+
+
+  /* Colores */
+  --color-background: #f6f6f6;
+  --color-surface: #ffffff;
+  --color-border: #dcdcdc;
+
+
+  /* Bootstrap */
+  --bs-body-bg: var(--color-background);
+  --bs-body-font-family: var(--font-family-base);
+  --bs-body-color: #0f0f0f;
+
+
+  /* Marca */
+  --color-primary: #0d6efd;
+
+
+  /* Espaciado */
+  --spacing-sm: 8px;
+  --spacing-md: 16px;
+  --spacing-lg: 24px;
+
+}
