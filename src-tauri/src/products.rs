@@ -63,7 +63,7 @@ pub struct SupplierChange {
 /// Formato de timestamp que dejaba SQLAlchemy en el oraculo
 /// ("2026-07-31 13:10:27.921036"): naive UTC con microsegundos.
 /// Mantenerlo hace que los ORDER BY por fecha convivan datos viejos y nuevos.
-fn ahora() -> String {
+pub fn ahora() -> String {
     chrono::Utc::now().format("%Y-%m-%d %H:%M:%S%.6f").to_string()
 }
 

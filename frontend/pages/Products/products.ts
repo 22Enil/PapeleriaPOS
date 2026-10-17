@@ -11,9 +11,7 @@ import {
 import { getSuppliers, getProductSuppliers, updateProductSupplier } from "../Suppliers/suppliers-service";
 import { normalizeText, capitalizeText } from "../../services/text-utils";
 import { centsToPesos, centsToInput, pesosToCents } from "../../services/money";
-import productPlaceholder from "../../assets/images/product-placeholder.png";
-import { convertFileSrc } from "@tauri-apps/api/core";
-import { appDataDir } from "@tauri-apps/api/path";
+import { ensureImageBase, getProductImage as imageSrc } from "../../services/images";
 import { Modal } from "bootstrap";
 import Swal from "sweetalert2";
 import "./products.css";
@@ -32,27 +30,6 @@ let productModal: Modal | null = null;
 let codeGeneratedAutomatically = false;
 let currentProductImage: string | null = null;
 let productsViewMode: "table" | "cards" = "table";
-
-// Base del directorio de datos para resolver imagenes: la db guarda
-// rutas relativas ("uploads/products/x.jpg") y el protocolo asset de
-// Tauri las sirve con convertFileSrc. En el oraculo era API_URL + path.
-let imageBaseDir = "";
-
-async function ensureImageBase(): Promise<void> {
-  if (imageBaseDir) return;
-
-  const dir = await appDataDir();
-  imageBaseDir =
-    dir.endsWith("/") || dir.endsWith("\\") ? dir : dir + "/";
-}
-
-function imageSrc(image: string | null): string {
-  if (!image || !imageBaseDir) {
-    return productPlaceholder;
-  }
-
-  return convertFileSrc(imageBaseDir + image);
-}
 
 export function renderProductsPage() {
 

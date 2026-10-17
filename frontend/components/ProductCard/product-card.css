@@ -1,0 +1,5 @@
+.sales-products-scroll {
+  max-height: 600px;
+  overflow-y: auto;
+  padding-right: 8px;
+}
