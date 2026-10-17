@@ -2,6 +2,7 @@ mod auth;
 mod db;
 mod products;
 mod purchases;
+mod reports;
 mod sales;
 mod suppliers;
 
@@ -40,7 +41,17 @@ pub fn run() {
             suppliers::update_supplier,
             suppliers::delete_supplier,
             sales::create_sale,
-            purchases::create_purchase
+            purchases::create_purchase,
+            reports::reporte_general_cmd,
+            reports::reporte_ventas_operaciones_cmd,
+            reports::reporte_ventas_evolucion_cmd,
+            reports::reporte_ventas_por_producto_cmd,
+            reports::reporte_ventas_por_usuario_cmd,
+            reports::reporte_compras_operaciones_cmd,
+            reports::reporte_compras_evolucion_cmd,
+            reports::reporte_compras_por_producto_cmd,
+            reports::reporte_compras_por_proveedor_cmd,
+            reports::reporte_compras_por_usuario_cmd
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
